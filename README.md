@@ -1,6 +1,6 @@
 # Kawaks Rust 核心
 
-跨平台 Rust 街机模拟核心，支持 CPS1 QSound 的 `dino`、`wof`、`wofa`、`punisher`，以及 CPS2 的 `ssf2` 和 Neo Geo 的 `kof97`。核心可无窗口运行，SDL2 窗口作为可选前端。从本地 ZIP 校验和装配 ROM，运行 68000 和 Kabuki Z80，并从 CPS1 图层、精灵和调色板生成 384×224 RGB 画面。QSound 合成器根据 Z80 写入的命令混合 16 个 PCM 声道，按 WinKawaks 1.65 的 22,050 Hz 设置，每帧输出 367 个 16 位立体声采样帧。需要当前稳定版 Rust。
+跨平台 Rust 街机模拟核心，支持 CPS1 QSound 的 `dino`、`wof`、`wofa`、`punisher`，CPS1 YM2151/OKI 的《名将》和《街头霸王 II》，CPS2 的《超级街头霸王 II》，以及 Neo Geo 的《拳皇 97》和《真侍魂》。核心可无窗口运行，SDL2 窗口作为可选前端。从本地 ZIP 校验和装配 ROM，运行 68000 和 Z80，并输出 RGB 画面及 22,050 Hz 立体声 PCM。从源码构建需要当前稳定版 Rust 和 C++ 编译器（用于 YM2151 依赖）。
 
 ## 下载发行版
 
@@ -38,9 +38,11 @@ cargo run --locked --release --features sdl2 -- --window --game wofa --rom ../ro
 
 启动器扫描本地的 CPS1、CPS2 和 Neo Geo ROM ZIP，可搜索名称或平台，并用箭头或鼠标滚轮翻页。带 N/A 的游戏仍缺兼容驱动。可用 `KAWAKS_ROM_DIR` 指定 ROM 根目录。启动器可以选择 ROM、Neo Geo BIOS、KWK4 存档和输入配置。文件对话框会从相关目录打开，也能从可执行文件附近查找默认 ROM。支持拖入 ROM 或存档，并可从窗口选择本地、主机或加入局域网。退出游戏窗口会返回启动器。启用 `sdl2` 构建后，无参数启动也会打开启动器。
 
-- P1 键盘方向键、Z/X/C/V/B/N、1 开始、5 投币。P2 用 W/S/A/D、F/G/H/R/T/Y、2 开始、6 投币。本地游戏按 Enter 或小键盘 Enter 暂停和恢复，Esc 关闭窗口。局域网对战持续同步帧。
+- P1 键盘方向键、Z/X/C/V/B/N、1 开始、5 投币。P2 用 W/S/A/D、F/G/H/R/T/Y、2 开始、6 投币。双击游戏列表中的条目可直接进入无标题栏全屏，双击游戏画面可在全屏和窗口间切换。本地游戏按 Enter 或小键盘 Enter 暂停和恢复，Esc 返回游戏列表。局域网对战持续同步帧。
+- 摇杆配置中的「动作键 1」可以按玩家开启连发。启用后按住对应的摇杆按钮，游戏会收到重复的按下和松开输入。
 - 摇杆按连接顺序分配 P1–P3，支持热插拔。默认方向为 X/Y 轴 0/1 和帽开关 0，动作键 0–5，开始 7，投币 6。设备的实际编号可用配置覆盖。`--mute` 关闭窗口音频。
 - 《三国志 II》的两款入口为 WOF WORLD（`wof`）和 WOF ASIA（`wofa`）。`--game wofa` 可读取合并包 `wof.zip` 中的亚洲版 ROM。该版本对应现有 `wofa.ks0` 与 `wofa.ks1`。
+- 《名将》使用世界版 911202（captcomm.zip），《街头霸王 II》使用世界版 910522（sf2.zip），《真侍魂》使用 samsho2.zip 和同目录下的 neogeo.zip。前两款目前从冷启动进入游戏。
 
 
 点击 `STARTING STAGE` 下的 `CHOOSE` 可选择起点。《三国志 II》的 WOF WORLD 和 WOF ASIA 提供开局原生选关，包括奖励关、分段和最终关。选择后按平时的方式投币、开始并选人，游戏会在确认角色后加载所选场景。也可以选择列出的本地 KWK4 槽位，或通过 `OPEN` 选文件。把 `<游戏ID>-stage-<名称>.kwk4` 放在本地 `saves` 目录即可添加自定义关卡检查点，内容应来自对应游戏和 ROM 版本。

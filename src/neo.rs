@@ -36,43 +36,106 @@ pub struct NeoRoms {
 
 impl NeoRoms {
     pub fn load_kof97(cart: impl AsRef<Path>, bios: impl AsRef<Path>) -> io::Result<Self> {
-        let mut cart = RomArchive::open("kof97", cart)?;
+        Self::load_game("kof97", cart, bios)
+    }
+
+    pub fn supports_game(game: &str) -> bool {
+        matches!(game, "kof97" | "samsho2")
+    }
+
+    pub fn load_game(
+        game: &str,
+        cart: impl AsRef<Path>,
+        bios: impl AsRef<Path>,
+    ) -> io::Result<Self> {
+        if !Self::supports_game(game) {
+            return Err(invalid(format!("unsupported Neo Geo game {game:?}")));
+        }
+        let mut cart = RomArchive::open(game, cart)?;
         let mut system = RomArchive::open("Neo Geo BIOS", bios)?;
+        let (program, sprites, fixed, sound, samples) = if game == "samsho2" {
+            let mut program = cart.build(
+                &[Part::word("063-p1.p1", 0x22368892, 0, 0x200000)],
+                0x200000,
+            )?;
+            program.rotate_left(0x100000);
+            (
+                program,
+                cart.build(
+                    &[
+                        Part::byte("063-c1.c1", 0x86cd307c, 0x000000, 0x200000),
+                        Part::byte("063-c2.c2", 0xcdfcc4ca, 0x000001, 0x200000),
+                        Part::byte("063-c3.c3", 0x7a63ccc7, 0x400000, 0x200000),
+                        Part::byte("063-c4.c4", 0x751025ce, 0x400001, 0x200000),
+                        Part::byte("063-c5.c5", 0x20d3a475, 0x800000, 0x200000),
+                        Part::byte("063-c6.c6", 0xae4c0a88, 0x800001, 0x200000),
+                        Part::byte("063-c7.c7", 0x2df3cbcf, 0xc00000, 0x200000),
+                        Part::byte("063-c8.c8", 0x1ffc6dfa, 0xc00001, 0x200000),
+                    ],
+                    0x1000000,
+                )?,
+                cart.build(
+                    &[Part::linear("063-s1.s1", 0x64a5cd66, 0, 0x20000)],
+                    0x20000,
+                )?,
+                cart.build(
+                    &[Part::linear("063-m1.m1", 0x56675098, 0, 0x20000)],
+                    0x20000,
+                )?,
+                cart.build(
+                    &[
+                        Part::linear("063-v1.v1", 0x37703f91, 0, 0x200000),
+                        Part::linear("063-v2.v2", 0x0142bde8, 0x200000, 0x200000),
+                        Part::linear("063-v3.v3", 0xd07fa5ca, 0x400000, 0x200000),
+                        Part::linear("063-v4.v4", 0x24aab4bb, 0x600000, 0x100000),
+                    ],
+                    0x700000,
+                )?,
+            )
+        } else {
+            (
+                cart.build(
+                    &[
+                        Part::word("232-p1.p1", 0x7db81ad9, 0, 0x100000),
+                        Part::word("232-p2.sp2", 0x158b23f6, 0x100000, 0x400000),
+                    ],
+                    0x500000,
+                )?,
+                cart.build(
+                    &[
+                        Part::byte("232-c1.c1", 0x5f8bf0a1, 0, 0x800000),
+                        Part::byte("232-c2.c2", 0xe4d45c81, 1, 0x800000),
+                        Part::byte("232-c3.c3", 0x581d6618, 0x1000000, 0x800000),
+                        Part::byte("232-c4.c4", 0x49bb1e68, 0x1000001, 0x800000),
+                        Part::byte("232-c5.c5", 0x34fc4e51, 0x2000000, 0x400000),
+                        Part::byte("232-c6.c6", 0x4ff4d47b, 0x2000001, 0x400000),
+                    ],
+                    0x2800000,
+                )?,
+                cart.build(
+                    &[Part::linear("232-s1.s1", 0x8514ecf5, 0, 0x20000)],
+                    0x20000,
+                )?,
+                cart.build(
+                    &[Part::linear("232-m1.m1", 0x45348747, 0, 0x20000)],
+                    0x20000,
+                )?,
+                cart.build(
+                    &[
+                        Part::linear("232-v1.v1", 0x22a2b5b5, 0, 0x400000),
+                        Part::linear("232-v2.v2", 0x2304e744, 0x400000, 0x400000),
+                        Part::linear("232-v3.v3", 0x759eb954, 0x800000, 0x400000),
+                    ],
+                    0xc00000,
+                )?,
+            )
+        };
         Ok(Self {
-            program: cart.build(
-                &[
-                    Part::word("232-p1.p1", 0x7db81ad9, 0, 0x100000),
-                    Part::word("232-p2.sp2", 0x158b23f6, 0x100000, 0x400000),
-                ],
-                0x500000,
-            )?,
-            sprites: cart.build(
-                &[
-                    Part::byte("232-c1.c1", 0x5f8bf0a1, 0, 0x800000),
-                    Part::byte("232-c2.c2", 0xe4d45c81, 1, 0x800000),
-                    Part::byte("232-c3.c3", 0x581d6618, 0x1000000, 0x800000),
-                    Part::byte("232-c4.c4", 0x49bb1e68, 0x1000001, 0x800000),
-                    Part::byte("232-c5.c5", 0x34fc4e51, 0x2000000, 0x400000),
-                    Part::byte("232-c6.c6", 0x4ff4d47b, 0x2000001, 0x400000),
-                ],
-                0x2800000,
-            )?,
-            fixed: cart.build(
-                &[Part::linear("232-s1.s1", 0x8514ecf5, 0, 0x20000)],
-                0x20000,
-            )?,
-            sound: cart.build(
-                &[Part::linear("232-m1.m1", 0x45348747, 0, 0x20000)],
-                0x20000,
-            )?,
-            samples: cart.build(
-                &[
-                    Part::linear("232-v1.v1", 0x22a2b5b5, 0, 0x400000),
-                    Part::linear("232-v2.v2", 0x2304e744, 0x400000, 0x400000),
-                    Part::linear("232-v3.v3", 0x759eb954, 0x800000, 0x400000),
-                ],
-                0xc00000,
-            )?,
+            program,
+            sprites,
+            fixed,
+            sound,
+            samples,
             bios: system.build(&[Part::word("sp-s2.sp1", 0x9036d879, 0, 0x20000)], 0x20000)?,
             system_fixed: system.build(
                 &[Part::linear("sfix.sfix", 0xc2ea0cfd, 0, 0x20000)],
@@ -429,9 +492,12 @@ impl NeoBus {
             0..=0x7f if !self.cart_vectors => self.roms.bios[offset],
             0..=0x0fffff => self.roms.program[offset],
             0x100000..=0x1fffff => self.work[offset & 0xffff],
-            0x200000..=0x2fffff => {
-                self.roms.program[(self.program_bank << 20) | (offset & 0xfffff)]
-            }
+            0x200000..=0x2fffff => self
+                .roms
+                .program
+                .get((self.program_bank << 20) | (offset & 0xfffff))
+                .copied()
+                .unwrap_or(0xff),
             0x300000..=0x31ffff => {
                 if address & 0x81 == 0 {
                     !(self.input.players[0] as u8)
@@ -470,7 +536,11 @@ impl NeoBus {
             0x100000..=0x1fffff => self.work[offset & 0xffff] = value,
             0x2ffff0..=0x2fffff if address & 1 != 0 => {
                 let bank = usize::from(value & 7) + 1;
-                self.program_bank = if bank < 5 { bank } else { 1 };
+                self.program_bank = if bank < self.roms.program.len() >> 20 {
+                    bank
+                } else {
+                    1
+                };
             }
             0x320000..=0x33ffff if address & 1 == 0 => {
                 self.latch = value;

@@ -157,6 +157,64 @@ const SSF2_SAMPLES: &[Part] = &[
     Part::linear("ssf.q08", 0x6f5a088c, 0x380000, 0x080000),
 ];
 
+const CAPTCOMM_PROGRAM: &[Part] = &[
+    Part::word("cce_23f.8f", 0x42c814c5, 0x000000, 0x80000),
+    Part::word("cc_22f.7f", 0x0fd34195, 0x080000, 0x80000),
+    Part::byte("cc_24f.9e", 0x3a794f25, 0x100000, 0x20000),
+    Part::byte("cc_28f.9f", 0xfc3c2906, 0x100001, 0x20000),
+];
+
+const CAPTCOMM_GRAPHICS: &[Part] = &[
+    Part::graphics("cc-5m.3a", 0x7261d8ba, 0x000000, 0x80000),
+    Part::graphics("cc-7m.5a", 0x6a60f949, 0x000002, 0x80000),
+    Part::graphics("cc-1m.4a", 0x00637302, 0x000004, 0x80000),
+    Part::graphics("cc-3m.6a", 0xcc87cf61, 0x000006, 0x80000),
+    Part::graphics("cc-6m.7a", 0x28718bed, 0x200000, 0x80000),
+    Part::graphics("cc-8m.9a", 0xd4acc53a, 0x200002, 0x80000),
+    Part::graphics("cc-2m.8a", 0x0c69f151, 0x200004, 0x80000),
+    Part::graphics("cc-4m.10a", 0x1f9ebb97, 0x200006, 0x80000),
+];
+
+const CAPTCOMM_SOUND: &[Part] = &[Part::linear("cc_09.11a", 0x698e8b58, 0x00000, 0x10000)];
+
+const CAPTCOMM_SAMPLES: &[Part] = &[
+    Part::linear("cc_18.11c", 0x6de2c2db, 0x00000, 0x20000),
+    Part::linear("cc_19.12c", 0xb99091ae, 0x20000, 0x20000),
+];
+
+const SF2_PROGRAM: &[Part] = &[
+    Part::byte("sf2e_30g.11e", 0xfe39ee33, 0x00000, 0x20000),
+    Part::byte("sf2e_37g.11f", 0xfb92cd74, 0x00001, 0x20000),
+    Part::byte("sf2e_31g.12e", 0x69a0a301, 0x40000, 0x20000),
+    Part::byte("sf2e_38g.12f", 0x5e22db70, 0x40001, 0x20000),
+    Part::byte("sf2e_28g.9e", 0x8bf9f1e5, 0x80000, 0x20000),
+    Part::byte("sf2e_35g.9f", 0x626ef934, 0x80001, 0x20000),
+    Part::byte("sf2_29b.10e", 0xbb4af315, 0xc0000, 0x20000),
+    Part::byte("sf2_36b.10f", 0xc02a13eb, 0xc0001, 0x20000),
+];
+
+const SF2_GRAPHICS: &[Part] = &[
+    Part::graphics("sf2-5m.4a", 0x22c9cc8e, 0x000000, 0x80000),
+    Part::graphics("sf2-7m.6a", 0x57213be8, 0x000002, 0x80000),
+    Part::graphics("sf2-1m.3a", 0xba529b4f, 0x000004, 0x80000),
+    Part::graphics("sf2-3m.5a", 0x4b1b33a8, 0x000006, 0x80000),
+    Part::graphics("sf2-6m.4c", 0x2c7e2229, 0x200000, 0x80000),
+    Part::graphics("sf2-8m.6c", 0xb5548f17, 0x200002, 0x80000),
+    Part::graphics("sf2-2m.3c", 0x14b84312, 0x200004, 0x80000),
+    Part::graphics("sf2-4m.5c", 0x5e9cd89a, 0x200006, 0x80000),
+    Part::graphics("sf2-13m.4d", 0x994bfa58, 0x400000, 0x80000),
+    Part::graphics("sf2-15m.6d", 0x3e66ad9d, 0x400002, 0x80000),
+    Part::graphics("sf2-9m.3d", 0xc1befaa8, 0x400004, 0x80000),
+    Part::graphics("sf2-11m.5d", 0x0627c831, 0x400006, 0x80000),
+];
+
+const SF2_SOUND: &[Part] = &[Part::linear("sf2_9.12a", 0xa4823a1b, 0x00000, 0x10000)];
+
+const SF2_SAMPLES: &[Part] = &[
+    Part::linear("sf2_18.11c", 0x7f162009, 0x00000, 0x20000),
+    Part::linear("sf2_19.12c", 0xbeade53f, 0x20000, 0x20000),
+];
+
 impl Part {
     const fn new(
         name: &'static str,
@@ -194,11 +252,19 @@ pub(crate) enum Game {
     Wofa,
     Punisher,
     Ssf2,
+    Captcomm,
+    Sf2,
 }
 
 impl Game {
+    pub fn has_early_audio(self) -> bool {
+        matches!(self, Self::Captcomm | Self::Sf2)
+    }
+
     pub fn cps_b(self) -> (usize, [usize; 4], [u16; 3]) {
         match self {
+            Self::Captcomm => (0x160, [0x16e, 0x16c, 0x16a, 0x168], [0x20, 0x12, 0x12]),
+            Self::Sf2 => (0x166, [0x168, 0x16a, 0x16c, 0x16e], [0x08, 0x10, 0x20]),
             Self::Dino => (0x14a, [0x14c, 0x14e, 0x140, 0x142], [0x16; 3]),
             Self::Wof => (0x162, [0x164, 0x166, 0x168, 0x16a], [0x10, 0x08, 0x04]),
             Self::Wofa | Self::Ssf2 => (0x166, [0x168, 0x16a, 0x16c, 0x16e], [0x02, 0x04, 0x08]),
@@ -239,6 +305,19 @@ impl DinoRoms {
                 Game::Ssf2,
                 [SSF2_PROGRAM, SSF2_GRAPHICS, SSF2_SOUND, SSF2_SAMPLES],
             ),
+            "captcomm" => (
+                Game::Captcomm,
+                [
+                    CAPTCOMM_PROGRAM,
+                    CAPTCOMM_GRAPHICS,
+                    CAPTCOMM_SOUND,
+                    CAPTCOMM_SAMPLES,
+                ],
+            ),
+            "sf2" => (
+                Game::Sf2,
+                [SF2_PROGRAM, SF2_GRAPHICS, SF2_SOUND, SF2_SAMPLES],
+            ),
             _ => return Err(invalid(format!("unsupported game {name:?}"))),
         };
         let [program, graphics, sound, samples] = regions;
@@ -255,6 +334,20 @@ impl DinoRoms {
                     sound[..0x8000].to_vec(),
                     sound[..0x8000].to_vec(),
                     0x400000,
+                )
+            } else if game.has_early_audio() {
+                let fixed = sound[..0x8000].to_vec();
+                let size = if matches!(game, Game::Sf2) {
+                    0x600000
+                } else {
+                    0x400000
+                };
+                (
+                    None,
+                    archive.build(graphics, size)?,
+                    fixed.clone(),
+                    fixed,
+                    0x40000,
                 )
             } else {
                 let (data, opcodes) = decode_fixed_rom(&sound, game);

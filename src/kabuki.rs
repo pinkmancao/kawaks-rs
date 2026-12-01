@@ -7,7 +7,7 @@ pub(crate) fn decode_fixed_rom(raw: &[u8], game: Game) -> (Vec<u8>, Vec<u8>) {
     let (first, second, address_key, xor_key): (u32, u32, u16, u8) = match game {
         Game::Dino => (0x76543210, 0x24601357, 0x4343, 0x43),
         Game::Wof | Game::Wofa => (0x01234567, 0x54163072, 0x5151, 0x51),
-        Game::Ssf2 => unreachable!("CPS2 Z80 ROM is unencrypted"),
+        Game::Ssf2 | Game::Captcomm | Game::Sf2 => unreachable!("Z80 ROM is unencrypted"),
         Game::Punisher => (0x67452103, 0x75316024, 0x2222, 0x22),
     };
     let select_bits = |key, shifts: [u32; 4]| shifts.map(|shift| ((key >> shift) & 7u32) as u8);

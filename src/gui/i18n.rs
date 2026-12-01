@@ -115,6 +115,8 @@ impl Language {
             "LEFT" => "左",
             "RIGHT" => "右",
             "BUTTON 1" => "动作键 1",
+            "Turbo ON" => "连发开",
+            "Turbo OFF" => "连发关",
             "BUTTON 2" => "动作键 2",
             "BUTTON 3" => "动作键 3",
             "BUTTON 4" => "动作键 4",

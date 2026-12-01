@@ -18,7 +18,7 @@ use kawaks_rs::{
 };
 
 const USAGE: &str =
-    "Usage: kawaks-rs --gui | kawaks-rs --rom PATH [--frames COUNT] [--load-state PATH] [--png PATH] [--wav PATH] [--game dino|wof|wofa|punisher|ssf2|kof97] [--bios PATH] [--window] [--input-config PATH] [--mute] [--net-listen IP:PORT | --net-connect IP:PORT]";
+    "Usage: kawaks-rs --gui | kawaks-rs --rom PATH [--frames COUNT] [--load-state PATH] [--png PATH] [--wav PATH] [--game dino|wof|wofa|punisher|captcomm|sf2|ssf2|kof97|samsho2] [--bios PATH] [--window] [--input-config PATH] [--mute] [--net-listen IP:PORT | --net-connect IP:PORT]";
 
 fn main() -> ExitCode {
     let result = run(env::args_os().skip(1));
@@ -163,6 +163,7 @@ fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
             mute,
             &game,
             "Paused (Enter to resume)",
+            false,
         )?;
         print_report(machine.report());
         return Ok(());
@@ -206,9 +207,9 @@ fn load_machine(
         ));
     }
     let saved = load_state.map(read_save).transpose()?;
-    Ok(if game == "kof97" {
+    Ok(if NeoRoms::supports_game(game) {
         let bios = bios.unwrap_or_else(|| rom.with_file_name("neogeo.zip"));
-        let roms = NeoRoms::load_kof97(rom, bios)?;
+        let roms = NeoRoms::load_game(game, rom, bios)?;
         let crc = roms.region_crc32();
         let neo = if let Some(bytes) = saved {
             let state = NeoKwk4::read(&bytes)?;

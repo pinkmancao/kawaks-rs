@@ -14,7 +14,7 @@ use sdl2::{
     video::Window,
 };
 
-use crate::frontend::{add_pad, Bindings, ACTIONS, MASKS};
+use crate::frontend::{add_pad, Bindings, ACTIONS, BUTTON1_ROW, MASKS};
 
 use super::{bounds, box_color, i18n::Language, text, ACCENT, INK, MUTED, PANEL};
 
@@ -68,6 +68,11 @@ fn row_rect(row: usize) -> Rect {
         374,
         34,
     )
+}
+
+fn turbo_rect() -> Rect {
+    let row = row_rect(BUTTON1_ROW);
+    Rect::new(row.right() - 157, row.y() + 3, 116, 28)
 }
 
 fn slot(bindings: &mut Bindings, row: usize) -> Option<&mut Option<u32>> {
@@ -254,12 +259,17 @@ pub(super) fn run(
                         config[player].axis_y = defaults.axis_y;
                         config[player].hat = defaults.hat;
                         config[player].deadzone = defaults.deadzone;
+                        config[player].button1_turbo = defaults.button1_turbo;
                         capture = None;
                         status.clear();
                     } else if let Some(next) =
                         (0..3).find(|&i| player_rect(i).contains_point(point))
                     {
                         player = next;
+                        capture = None;
+                        status.clear();
+                    } else if capture != Some(BUTTON1_ROW) && turbo_rect().contains_point(point) {
+                        config[player].button1_turbo = !config[player].button1_turbo;
                         capture = None;
                         status.clear();
                     } else if let Some(row) =
@@ -396,6 +406,24 @@ fn draw(
             MUTED,
             18,
         )?;
+        if row == BUTTON1_ROW && capture != Some(row) {
+            let toggle = turbo_rect();
+            let (label, color) = if bindings.button1_turbo {
+                ("Turbo ON", Color::RGB(46, 83, 105))
+            } else {
+                ("Turbo OFF", Color::RGB(14, 23, 34))
+            };
+            box_color(canvas, toggle, color)?;
+            text(
+                canvas,
+                toggle.x() + 10,
+                rect.y() + 12,
+                lang.tr(label),
+                1,
+                ACCENT,
+                12,
+            )?;
+        }
         if row == 15 {
             text(canvas, rect.right() - 63, rect.y() + 12, "-", 1, ACCENT, 1)?;
             text(canvas, rect.right() - 25, rect.y() + 12, "+", 1, ACCENT, 1)?;

@@ -35,6 +35,14 @@ licenses and distribution obligations before shipping binaries.
 
 The optional window frontend uses [rust-sdl2](https://github.com/Rust-SDL2/rust-sdl2) (MIT) and bundles [SDL2](https://github.com/libsdl-org/SDL/tree/SDL2) (zlib). The headless build has no SDL dependency.
 
+The CPS1 YM2151 path uses [ymfm-sys](https://crates.io/crates/ymfm-sys) and its bundled [ymfm](https://github.com/aaronsgiles/ymfm) under the BSD 3-Clause terms reproduced above.
+
+Copyright (c) 2026, h1romas4. All rights reserved.
+Copyright (c) 2021, Aaron Giles. All rights reserved.
+
+The early CPS1 ROM layouts, CPS-B and graphics ROM mappings follow [MAME's CPS1 driver](https://github.com/mamedev/mame/blob/master/src/mame/capcom/cps1.cpp) and [video driver](https://github.com/mamedev/mame/blob/master/src/mame/capcom/cps1_v.cpp).
+Samurai Shodown II's cartridge layout follows [MAME's Neo Geo driver](https://github.com/mamedev/mame/blob/master/src/mame/snk/neogeo.cpp).
+
 The CPS2 Feistel tables in [cps2_tables.rs](src/cps2_tables.rs) are adapted
 from [MAME cps2crypt.cpp](https://github.com/mamedev/mame/blob/master/src/mame/capcom/cps2crypt.cpp)
 by Paul Leaman, Andreas Naive, Nicola Salmoria and Charles MacDonald under the

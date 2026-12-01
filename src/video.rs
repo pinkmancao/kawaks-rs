@@ -1,4 +1,4 @@
-use crate::bus::Bus;
+use crate::{bus::Bus, rom::Game};
 
 pub const FRAME_WIDTH: usize = 384;
 pub const FRAME_HEIGHT: usize = 224;
@@ -209,7 +209,10 @@ fn draw_tilemap(
             let tile_x = flipped(world_x % size, size, attr & 0x20 != 0);
             let tile_y = flipped(world_y % size, size, attr & 0x40 != 0);
             let half = if layer == 1 { (index >> 5) & 1 } else { 0 };
-            let pen = tile_pen(&bus.roms.0.graphics, size, code, tile_x + 8 * half, tile_y);
+            let pen = match tile_code(bus.roms.0.game, layer, code) {
+                Some(code) => tile_pen(&bus.roms.0.graphics, size, code, tile_x + 8 * half, tile_y),
+                None => 15,
+            };
             if pen != 15 {
                 let dst = y * FRAME_WIDTH + x;
                 colors[dst] = layer * 0x200 + usize::from(attr & 0x1f) * 16 + pen;
@@ -335,6 +338,9 @@ fn draw_sprites(
                 let tile = (code & !15)
                     + ((code + flipped(cell_x, width, flip_x)) & 15)
                     + 16 * flipped(cell_y, height, flip_y);
+                let Some(tile) = tile_code(bus.roms.0.game, 0, tile) else {
+                    continue;
+                };
                 for py in 0..16 {
                     let screen_y = sy + py;
                     if !(TOP..TOP + FRAME_HEIGHT).contains(&screen_y) {
@@ -374,6 +380,27 @@ fn flipped(index: usize, size: usize, flip: bool) -> usize {
         size - 1 - index
     } else {
         index
+    }
+}
+
+// CPS-B ROM address units are 64 bytes, independent of tile size.
+fn tile_code(game: Game, layer: usize, code: usize) -> Option<usize> {
+    let shift = [1, 0, 1, 3][layer];
+    let address = code << shift;
+    match game {
+        Game::Captcomm => match (layer, address) {
+            (0 | 2, 0..=0x7fff) | (_, 0x8000..=0xffff) => Some(code),
+            _ => None,
+        },
+        Game::Sf2 => {
+            let bank = match (layer, address) {
+                (0, 0..=0x11fff) => address / 0x8000,
+                (1, 0x4000..=0x4fff) | (2, 0x5000..=0x7fff) | (3, 0x2000..=0x3fff) => 2,
+                _ => return None,
+            };
+            Some(((bank * 0x8000) | (address & 0x7fff)) >> shift)
+        }
+        _ => Some(code),
     }
 }
 

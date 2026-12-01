@@ -1,6 +1,6 @@
 [package]
 name = "kawaks-rs"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "GPL-3.0-or-later"
 
@@ -14,6 +14,7 @@ sdl2 = { version = "0.38.0", features = ["bundled", "static-link"], optional = t
 emu198x-yamaha-ym2610 = "=0.1.0"
 font8x8 = { version = "0.3", optional = true }
 tinyfiledialogs = { version = "3", optional = true }
+ymfm-sys = "=0.3.0"
 
 [features]
 sdl2 = ["dep:sdl2", "dep:font8x8", "dep:tinyfiledialogs"]

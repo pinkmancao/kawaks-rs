@@ -14,7 +14,9 @@ use sdl2::{
     event::{Event, WindowEvent},
     joystick::{HatState, Joystick},
     keyboard::Scancode,
+    mouse::MouseButton,
     pixels::PixelFormatEnum,
+    video::FullscreenType,
 };
 
 use crate::netplay::Peer;
@@ -24,6 +26,8 @@ pub(crate) const ACTIONS: [&str; 12] = [
     "button5", "button6",
 ];
 pub(crate) const MASKS: [u16; 12] = [1, 2, 4, 8, 16, 32, 64, 0x1000, 0x2000, 0x80, 0x100, 0x200];
+pub(crate) const BUTTON1_ROW: usize = 4;
+const TURBO_HALF_PERIOD: u8 = 2;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Bindings {
@@ -33,6 +37,7 @@ pub(crate) struct Bindings {
     pub(crate) axis_y: Option<u32>,
     pub(crate) hat: Option<u32>,
     pub(crate) deadzone: i16,
+    pub(crate) button1_turbo: bool,
 }
 
 impl Bindings {
@@ -59,6 +64,7 @@ impl Bindings {
             axis_y: Some(1),
             hat: Some(0),
             deadzone: 10000,
+            button1_turbo: false,
         };
         [
             Self {
@@ -127,6 +133,9 @@ impl Bindings {
                 ("pad", "axis_x") => bindings.axis_x = number()?,
                 ("pad", "axis_y") => bindings.axis_y = number()?,
                 ("pad", "hat") => bindings.hat = number()?,
+                ("pad", "button1_turbo") => {
+                    bindings.button1_turbo = value.parse().map_err(|_| err())?
+                }
                 ("pad", "deadzone") => {
                     bindings.deadzone = value
                         .parse::<i16>()
@@ -166,6 +175,9 @@ impl Bindings {
                 writeln!(output, "p{player}.pad.{action}={}", optional(value)).unwrap();
             }
             writeln!(output, "p{player}.pad.deadzone={}", bindings.deadzone).unwrap();
+            if bindings.button1_turbo {
+                writeln!(output, "p{player}.pad.button1_turbo=true").unwrap();
+            }
         }
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -179,8 +191,22 @@ impl Bindings {
         Ok(())
     }
 
-    fn sample(self, keys: &sdl2::keyboard::KeyboardState<'_>, pad: Option<&Joystick>) -> u16 {
+    fn sample(
+        self,
+        keys: &sdl2::keyboard::KeyboardState<'_>,
+        pad: Option<&Joystick>,
+        turbo_phase: &mut u8,
+    ) -> u16 {
         let mut buttons = self.sample_pad(pad);
+        let attack = MASKS[BUTTON1_ROW];
+        if self.button1_turbo && buttons & attack != 0 {
+            if *turbo_phase >= TURBO_HALF_PERIOD {
+                buttons &= !attack;
+            }
+            *turbo_phase = (*turbo_phase + 1) % (2 * TURBO_HALF_PERIOD);
+        } else {
+            *turbo_phase = 0;
+        }
         for (index, mask) in MASKS.into_iter().enumerate() {
             if self.keys[index].is_some_and(|key| keys.is_scancode_pressed(key)) {
                 buttons |= mask;
@@ -249,6 +275,7 @@ pub fn run(
     mute: bool,
     game: &str,
     pause_label: &str,
+    fullscreen: bool,
 ) -> io::Result<()> {
     let bindings = Bindings::load(config)?;
     let sdl = sdl2::init().map_err(sdl_error)?;
@@ -264,6 +291,13 @@ pub fn run(
         .build()
         .map_err(sdl_error)?;
     let mut canvas = window.into_canvas().build().map_err(sdl_error)?;
+    if fullscreen {
+        canvas
+            .window_mut()
+            .set_fullscreen(FullscreenType::Desktop)
+            .map_err(sdl_error)?;
+    }
+    let window_id = canvas.window().id();
     canvas
         .set_logical_size(FRAME_WIDTH as u32, FRAME_HEIGHT as u32)
         .map_err(sdl_error)?;
@@ -306,6 +340,7 @@ pub fn run(
     let mut report = machine.report();
     let mut focused = true;
     let mut paused = false;
+    let mut turbo_phases = [0; 3];
     let mut rendered = false;
     let mut pcm = Vec::with_capacity(AUDIO_SAMPLES_PER_FRAME * 2);
     'window: loop {
@@ -316,6 +351,22 @@ pub fn run(
                     scancode: Some(Scancode::Escape),
                     ..
                 } => break 'window,
+                Event::MouseButtonDown {
+                    window_id: target,
+                    mouse_btn: MouseButton::Left,
+                    clicks: 2,
+                    ..
+                } if target == window_id => {
+                    let window = canvas.window_mut();
+                    let mode = if window.fullscreen_state() == FullscreenType::Off {
+                        FullscreenType::Desktop
+                    } else {
+                        FullscreenType::Off
+                    };
+                    if let Err(error) = window.set_fullscreen(mode) {
+                        eprintln!("Could not change fullscreen mode: {error}");
+                    }
+                }
                 Event::KeyDown {
                     scancode: Some(Scancode::Return | Scancode::KpEnter),
                     repeat: false,
@@ -353,7 +404,10 @@ pub fn run(
                 Event::Window {
                     win_event: WindowEvent::FocusLost,
                     ..
-                } => focused = false,
+                } => {
+                    focused = false;
+                    turbo_phases.fill(0);
+                }
                 _ => {}
             }
         }
@@ -364,7 +418,11 @@ pub fn run(
             let mut input = FrameInput::default();
             if focused {
                 for index in 0..3 {
-                    input.players[index] = bindings[index].sample(&keys, pads[index].as_ref());
+                    input.players[index] = bindings[index].sample(
+                        &keys,
+                        pads[index].as_ref(),
+                        &mut turbo_phases[index],
+                    );
                 }
             }
             if let Some(peer) = &mut peer {
@@ -449,6 +507,7 @@ mod tests {
         bindings[1].axis_y = Some(4);
         bindings[1].hat = None;
         bindings[1].deadzone = 18000;
+        bindings[1].button1_turbo = true;
         Bindings::save(&bindings, &path).unwrap();
         bindings[1].buttons[7] = Some(10);
         Bindings::save(&bindings, &path).unwrap();
@@ -461,6 +520,7 @@ mod tests {
             assert_eq!(written.axis_y, read.axis_y);
             assert_eq!(written.hat, read.hat);
             assert_eq!(written.deadzone, read.deadzone);
+            assert_eq!(written.button1_turbo, read.button1_turbo);
         }
     }
 
@@ -499,9 +559,30 @@ mod tests {
         let mut map = Bindings::default_players()[0];
         map.buttons[4] = Some(1);
         map.buttons[5] = None;
+        let mut phase = 0;
+        let other = 0x2000 | 0x200 | 8 | 1;
         assert_eq!(
-            map.sample(&events.keyboard_state(), Some(&pad)),
-            0x2000 | 0x200 | 16 | 8 | 1
+            map.sample(&events.keyboard_state(), Some(&pad), &mut phase),
+            other | 16
+        );
+        map.button1_turbo = true;
+        for expected in [16, 16, 0, 0, 16, 16, 0] {
+            assert_eq!(
+                map.sample(&events.keyboard_state(), Some(&pad), &mut phase),
+                other | expected
+            );
+        }
+        assert_eq!(unsafe { sys::SDL_JoystickSetVirtualButton(raw, 1, 0) }, 0);
+        joystick.update();
+        assert_eq!(
+            map.sample(&events.keyboard_state(), Some(&pad), &mut phase),
+            other
+        );
+        assert_eq!(unsafe { sys::SDL_JoystickSetVirtualButton(raw, 1, 1) }, 0);
+        joystick.update();
+        assert_eq!(
+            map.sample(&events.keyboard_state(), Some(&pad), &mut phase),
+            other | 16
         );
         drop(pad);
         assert_eq!(unsafe { sys::SDL_JoystickDetachVirtual(index) }, 0);

@@ -151,7 +151,11 @@ impl Settings {
         self.rom = self.entry().rom.clone();
         self.save = None;
         self.stage = None;
-        if self.entry().driver != Some("kof97") {
+        if !self
+            .entry()
+            .driver
+            .is_some_and(kawaks_rs::NeoRoms::supports_game)
+        {
             self.bios = None;
         }
     }
@@ -174,7 +178,7 @@ impl Settings {
             .join(name)
     }
 
-    fn load(&self) -> io::Result<(Launch, [u32; 4])> {
+    fn load(&self, fullscreen: bool) -> io::Result<(Launch, [u32; 4])> {
         let game = self.entry().driver.ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -197,6 +201,7 @@ impl Settings {
                 machine,
                 game,
                 peer: None,
+                fullscreen,
             },
             crc,
         ))
@@ -204,6 +209,7 @@ impl Settings {
 }
 
 struct Launch {
+    fullscreen: bool,
     machine: Box<dyn ArcadeMachine>,
     game: &'static str,
     peer: Option<Peer>,
@@ -233,6 +239,7 @@ pub fn run() -> io::Result<()> {
             settings.mute,
             settings.language.title(launch.game),
             settings.language.tr("Paused (Enter to resume)"),
+            launch.fullscreen,
         ) {
             Ok(()) => String::new(),
             Err(error)
@@ -303,6 +310,7 @@ fn choose(settings: &mut Settings, status: &mut String) -> io::Result<Option<Lau
             .chain(events.poll_iter())
         {
             let mut start = false;
+            let mut fullscreen = false;
             dirty = true;
             match event {
                 Event::Quit { .. } => return Ok(None),
@@ -419,6 +427,7 @@ fn choose(settings: &mut Settings, status: &mut String) -> io::Result<Option<Lau
                 }
                 Event::MouseButtonDown {
                     mouse_btn: MouseButton::Left,
+                    clicks,
                     x,
                     y,
                     ..
@@ -463,6 +472,10 @@ fn choose(settings: &mut Settings, status: &mut String) -> io::Result<Option<Lau
                         {
                             settings.select_game(index);
                             status.clear();
+                            if clicks == 2 {
+                                start = true;
+                                fullscreen = true;
+                            }
                         } else if bounds(ROM).contains_point(point) {
                             if let Some(path) = open_file(
                                 settings.language.tr("Open arcade ROM"),
@@ -492,7 +505,10 @@ fn choose(settings: &mut Settings, status: &mut String) -> io::Result<Option<Lau
                                     settings.save = Some(path);
                                 }
                             }
-                        } else if settings.entry().driver == Some("kof97")
+                        } else if settings
+                            .entry()
+                            .driver
+                            .is_some_and(kawaks_rs::NeoRoms::supports_game)
                             && bounds(BIOS).contains_point(point)
                         {
                             choose_optional(
@@ -541,7 +557,7 @@ fn choose(settings: &mut Settings, status: &mut String) -> io::Result<Option<Lau
                 }
                 editing = Edit::None;
                 video.text_input().stop();
-                match settings.load() {
+                match settings.load(fullscreen) {
                     Ok((launch, _)) if settings.mode == Mode::Local => return Ok(Some(launch)),
                     Ok((launch, crc)) => match settings.address.parse::<SocketAddr>() {
                         Ok(address) => {
@@ -774,7 +790,10 @@ fn draw(
         };
         text(canvas, rect.x() + 9, rect.y() + 31, &detail, 1, MUTED, 20)?;
     }
-    let bios_enabled = settings.entry().driver == Some("kof97");
+    let bios_enabled = settings
+        .entry()
+        .driver
+        .is_some_and(kawaks_rs::NeoRoms::supports_game);
     let stage = settings.stage.and_then(|index| {
         kawaks_rs::Dino::starting_stages(&settings.entry().id)
             .get(usize::from(index))
@@ -1040,7 +1059,7 @@ mod tests {
             .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join(".."));
         settings.rom = fixture.join("roms/neogeo/kof97.zip");
         settings.save = Some(fixture.join("saves/kof97.ks0"));
-        let (mut launch, _) = settings.load().unwrap();
+        let (mut launch, _) = settings.load(false).unwrap();
         assert_eq!(launch.machine.report().main_pc, 0x9c50);
         launch
             .machine

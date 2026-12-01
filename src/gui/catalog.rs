@@ -27,7 +27,12 @@ impl Entry {
                 .into_iter()
                 .any(|lang| self.title(lang).to_ascii_lowercase().contains(query))
             || self.platform.to_ascii_lowercase().contains(query)
-            || (matches!(self.driver, Some("wof" | "wofa")) && "三国志ii 三国志2".contains(query))
+            || match self.id.as_str() {
+                "wof" | "wofa" => "三国志ii 三国志2".contains(query),
+                "sf2" => "街霸ii 街霸2 街头霸王2".contains(query),
+                "samsho2" => "侍魂ii 侍魂2 真侍魂2".contains(query),
+                _ => false,
+            }
     }
 }
 
@@ -89,8 +94,11 @@ fn collect(roots: impl IntoIterator<Item = PathBuf>) -> Vec<Entry> {
         ("wof", PLATFORMS[0], "wof"),
         ("wofa", PLATFORMS[0], "wof"),
         ("punisher", PLATFORMS[0], "punisher"),
+        ("captcomm", PLATFORMS[0], "captcomm"),
+        ("sf2", PLATFORMS[0], "sf2"),
         ("ssf2", PLATFORMS[1], "ssf2"),
         ("kof97", PLATFORMS[2], "kof97"),
+        ("samsho2", PLATFORMS[2], "samsho2"),
     ] {
         let index = archives
             .iter()

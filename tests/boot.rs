@@ -280,3 +280,68 @@ fn wof_regions_start_each_native_stage_after_character_select() {
         assert_eq!(scenes.len(), count, "{game} distinct stage scenes");
     }
 }
+
+#[test]
+#[ignore = "requires local Captain Commando, Street Fighter II, Samurai Shodown II and BIOS ROMs"]
+fn additional_arcade_games_cold_boot_with_audio() {
+    use kawaks_rs::{write_png, ArcadeMachine, NeoGeo, NeoRoms};
+    let root = std::env::var_os("KAWAKS_FIXTURE_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".."))
+        .join("roms");
+    for (id, platform, end_frame, battle_crc) in [
+        ("captcomm", "cps1", 2160, 0x0d96d1f1),
+        ("sf2", "cps1", 2160, 0x42442f2f),
+        ("samsho2", "neogeo", 3120, 0x3af1a2f6),
+    ] {
+        let path = root.join(platform).join(format!("{id}.zip"));
+        let mut machine: Box<dyn ArcadeMachine> = if platform == "neogeo" {
+            Box::new(NeoGeo::new(
+                NeoRoms::load_game(id, path, root.join("neogeo/neogeo.zip")).unwrap(),
+            ))
+        } else {
+            Box::new(Dino::new(DinoRoms::load_game(id, path).unwrap()))
+        };
+        let mut peak = 0;
+        for frame in 0..end_frame {
+            let mut input = FrameInput::default();
+            if frame >= 1200 {
+                input.players[0] = match frame % 240 {
+                    0..=7 => 0x2000,
+                    24..=31 => 0x1000,
+                    90..=96 | 120..=126 => 0x10,
+                    _ => 0,
+                };
+            }
+            machine
+                .step_frame(input)
+                .unwrap_or_else(|e| panic!("{id} frame {frame}: {e}"));
+            peak = peak.max(
+                machine
+                    .frame_audio()
+                    .iter()
+                    .flatten()
+                    .map(|s| s.unsigned_abs())
+                    .max()
+                    .unwrap(),
+            );
+        }
+        let pixels = machine.render_rgb();
+        assert_eq!(
+            crc32fast::hash(&pixels),
+            battle_crc,
+            "{id} live battle frame"
+        );
+        assert!(peak > 0, "{id} audio");
+        if let Some(dir) = std::env::var_os("KAWAKS_BOOT_IMAGES") {
+            let path = std::path::PathBuf::from(dir).join(format!("{id}-cold-battle.png"));
+            write_png(std::fs::File::create(path).unwrap(), &pixels).unwrap();
+        }
+        println!(
+            "{id} frame={} pc={:06x} screen_crc={:08x} pcm_peak={peak}",
+            machine.report().frame,
+            machine.report().main_pc,
+            crc32fast::hash(&pixels)
+        );
+    }
+}

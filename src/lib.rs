@@ -1,5 +1,6 @@
-//! Headless CPS1 QSound machine for the dino ROM set.
+//! Headless CPS1, CPS2, and Neo Geo arcade emulation.
 mod bus;
+mod cps1_audio;
 mod cps2;
 mod export;
 mod kabuki;
@@ -108,6 +109,7 @@ const WOF_STAGES: [&str; 14] = [
 
 pub struct Dino {
     stage_start: Option<StageStart>,
+    early_pcm: [[i16; 2]; AUDIO_SAMPLES_PER_FRAME],
     main: ConfiguredCore<AutoInterruptController, Bus>,
     sound: Z80NMOS,
     video: video::Video,
@@ -134,6 +136,7 @@ impl Dino {
             main,
             video,
             stage_start: None,
+            early_pcm: [[0; 2]; AUDIO_SAMPLES_PER_FRAME],
             sound: Z80NMOS::default(),
             sound_clock: TsCounter::from(0),
             main_deadline: 0,
@@ -180,6 +183,9 @@ impl Dino {
     /// Import the hardware state understood by this core. Rebuild all memory
     /// mappings from the board definition rather than restoring x86 pointers.
     pub fn from_kwk4(roms: DinoRoms, mut state: Kwk4) -> io::Result<Self> {
+        if roms.0.game.has_early_audio() {
+            return Err(invalid("CPS1 YM2151/OKI KWK4 import is unavailable"));
+        }
         let mut machine = Self::new(roms);
         if machine.main.mem.cps2.is_some() != state.cps2.is_some() {
             return Err(invalid(
@@ -219,6 +225,12 @@ impl Dino {
     pub fn step_frame(&mut self, input: FrameInput) -> io::Result<FrameReport> {
         self.main.mem.input = input;
         self.video.latch_objects(&self.main.mem);
+        if self.main.mem.early_audio.is_some() {
+            self.step_early_cps1_frame()?;
+            self.video.latch_palette_base(&self.main.mem);
+            self.frame += 1;
+            return Ok(self.report());
+        }
         let cycles_per_line = if self.main.mem.cps2.is_some() {
             755
         } else {
@@ -281,10 +293,49 @@ impl Dino {
         Ok(self.report())
     }
 
+    fn step_early_cps1_frame(&mut self) -> io::Result<()> {
+        const PIXEL_CLOCK: u64 = 8_000_000;
+        const PIXELS_PER_LINE: u64 = 512;
+        let sample_count = AUDIO_SAMPLES_PER_FRAME as u64;
+        let mut sample = 0;
+        for line in 0..LINES {
+            if line == LINES - VBLANK_DURATION {
+                self.main.int_ctrl.request_interrupt(2);
+            }
+            self.advance_main(MAIN_CYCLES_PER_LINE)?;
+            while sample < (line + 1) * sample_count / LINES {
+                let cycle = ((self.frame * sample_count + sample + 1) as u128
+                    * u128::from(LINES * PIXELS_PER_LINE * cps1_audio::CLOCK)
+                    / u128::from(sample_count * PIXEL_CLOCK)) as u64;
+                while self.sound_elapsed < cycle {
+                    self.main.mem.advance_early_audio(self.sound_elapsed);
+                    let irq = self.main.mem.early_audio.as_ref().unwrap().borrow().irq();
+                    if irq && self.sound.is_irq_allowed() {
+                        self.accept_sound_irq()?;
+                    } else {
+                        self.execute_sound_instruction()?;
+                    }
+                }
+                self.main.mem.advance_early_audio(cycle);
+                self.early_pcm[sample as usize] = self
+                    .main
+                    .mem
+                    .early_audio
+                    .as_ref()
+                    .unwrap()
+                    .borrow()
+                    .sample();
+                sample += 1;
+            }
+        }
+        Ok(())
+    }
+
     fn execute_sound_instruction(&mut self) -> io::Result<()> {
         let pc = self.sound.get_pc();
         let bus = &mut self.main.mem;
-        let legacy_block_transfer = !self.sound.is_halt()
+        let legacy_block_transfer = bus.early_audio.is_none()
+            && !self.sound.is_halt()
             && bus.sound_opcode(pc) == 0xed
             && matches!(bus.sound_opcode(pc.wrapping_add(1)), 0xb0 | 0xb8);
         let result = self
@@ -319,6 +370,10 @@ impl Dino {
             .expect("IRQ allowed at this instruction boundary");
         if result.is_err() {
             return Err(invalid("unexpected host-side Z80 IRQ break"));
+        }
+        if self.main.mem.early_audio.is_some() {
+            self.sound_elapsed = self.sound_clock.0 .0;
+            return Ok(());
         }
         self.sound_elapsed += cycles;
         self.sound_clock = TsCounter::from(self.sound_elapsed);
@@ -355,7 +410,11 @@ impl Dino {
 
     /// Signed, interleaved stereo sample frames from the most recent step.
     pub fn frame_audio(&self) -> &[[i16; 2]] {
-        &self.main.mem.qsound.pcm
+        if self.main.mem.early_audio.is_some() {
+            &self.early_pcm
+        } else {
+            &self.main.mem.qsound.pcm
+        }
     }
 
     pub fn read_main_byte(&self, address: u32) -> u8 {

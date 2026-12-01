@@ -1,7 +1,9 @@
+use std::cell::RefCell;
+
 use r68k::ram::{AddressBus, AddressSpace, SUPERVISOR_PROGRAM, USER_PROGRAM};
 use z80emu::{Io, Memory};
 
-use crate::{qsound::QSound, rom::Game, DinoRoms, FrameInput};
+use crate::{cps1_audio::Cps1Audio, qsound::QSound, rom::Game, DinoRoms, FrameInput};
 
 #[derive(Clone)]
 pub(crate) struct Cps2Io {
@@ -31,6 +33,7 @@ impl Cps2Io {
 
 pub(crate) struct Bus {
     pub cps2: Option<Cps2Io>,
+    pub early_audio: Option<RefCell<Cps1Audio>>,
     pub roms: DinoRoms,
     pub work: Vec<u8>,
     pub graphics: Vec<u8>,
@@ -54,6 +57,12 @@ impl Bus {
     pub fn new(roms: DinoRoms) -> Self {
         Self {
             cps2: matches!(roms.0.game, Game::Ssf2).then(Cps2Io::new),
+            early_audio: roms.0.game.has_early_audio().then(RefCell::default),
+            dips: match roms.0.game {
+                Game::Captcomm => [0xff, 0xf4, 0x9f],
+                Game::Sf2 => [0xff, 0xfc, 0x9f],
+                _ => [0xff; 3],
+            },
             roms,
             work: vec![0; 0x10000],
             graphics: vec![0; 0x30000],
@@ -61,7 +70,6 @@ impl Bus {
             sound_ram: vec![0; 0x4000],
             eeprom: [0xff; 0x80],
             bank: 0,
-            dips: [0xff; 3],
             input: FrameInput::default(),
             qsound_data: 0,
             qsound_registers: [0; 256],
@@ -83,6 +91,12 @@ impl Bus {
 
     pub fn mix_audio_frame(&mut self) {
         self.qsound.mix_frame(&self.roms.0.samples);
+    }
+
+    pub fn advance_early_audio(&self, cycle: u64) {
+        if let Some(audio) = &self.early_audio {
+            audio.borrow_mut().advance(cycle, &self.roms.0.samples);
+        }
     }
 
     pub fn main_read8(&self, addr: u32) -> u8 {
@@ -159,12 +173,42 @@ impl Bus {
             hash.update(&cps2.extra_ram);
             hash.update(&[cps2.object_bank as u8, u8::from(cps2.sound_reset)]);
         }
+        if let Some(audio) = &self.early_audio {
+            audio.borrow().hash_state(hash);
+        }
         self.qsound.hash_state(hash);
         hash.update(&self.qsound_legacy_mixer);
     }
 
     fn io_read(&self, addr: u32) -> u8 {
         let players = self.input.players;
+        let offset = addr & 0x1ff;
+        match (self.roms.0.game, offset) {
+            (Game::Sf2, 0x172..=0x173) => return [0x04, 0x01][(addr & 1) as usize],
+            (Game::Sf2, 0x177) => {
+                return !(((players[0] >> 7 & 7) | ((players[1] >> 7 & 7) << 4)) as u8);
+            }
+            (Game::Captcomm, 0x177) => return extra_player(players[2]),
+            (Game::Captcomm, 0x179) => return extra_player(players[3]),
+            (Game::Captcomm, 0x140..=0x143) => {
+                let factor = |reg| {
+                    u32::from(u16::from_be_bytes([
+                        self.registers[reg],
+                        self.registers[reg + 1],
+                    ]))
+                };
+                let result = factor(0x146) * factor(0x144);
+                return result.to_be_bytes()[(offset - 0x140) as usize];
+            }
+            _ => {}
+        }
+        if self.early_audio.is_some() {
+            match addr {
+                0x800000..=0x800007 => return !player_bits(players[1 - (addr & 1) as usize]),
+                0x80001a..=0x80001f => return self.dips[((addr - 0x80001a) / 2) as usize],
+                _ => {}
+            }
+        }
         match addr {
             0x800000 | 0x800010 => !player_bits(players[1]),
             0x800001 | 0x800011 => !player_bits(players[0]),
@@ -191,6 +235,19 @@ impl Bus {
 
     pub fn main_write8(&mut self, addr: u32, value: u8) {
         let addr = addr & 0xff_ffff;
+        if let Some(audio) = &mut self.early_audio {
+            match addr {
+                0x800180..=0x800187 => {
+                    audio.get_mut().command = value;
+                    return;
+                }
+                0x800189 | 0x80018b | 0x80018d | 0x80018f => {
+                    audio.get_mut().fade = value;
+                    return;
+                }
+                _ => {}
+            }
+        }
         if let Some(cps2) = &mut self.cps2 {
             match addr {
                 0x400000..=0x40000f => {
@@ -249,6 +306,10 @@ fn player_bits(input: u16) -> u8 {
     (pressed & 0x0f).reverse_bits() >> 4 | (pressed & 0x70)
 }
 
+fn extra_player(input: u16) -> u8 {
+    !((player_bits(input) & 0x3f) | ((input >> 7) as u8 & 0x40) | ((input >> 5) as u8 & 0x80))
+}
+
 fn coin_service_bits(players: [u16; 4]) -> u8 {
     let mut result = 0;
     for (slot, buttons) in players.into_iter().take(2).enumerate() {
@@ -298,6 +359,7 @@ impl AddressBus for Bus {
     fn copy_from(&mut self, other: &Self) {
         self.roms = other.roms.clone();
         self.cps2.clone_from(&other.cps2);
+        self.early_audio.clone_from(&other.early_audio);
         self.work.clone_from(&other.work);
         self.graphics.clone_from(&other.graphics);
         self.registers.clone_from(&other.registers);
@@ -320,6 +382,14 @@ impl Memory for Bus {
 
     fn read_debug(&self, address: u16) -> u8 {
         let offset = address as usize;
+        if let Some(audio) = &self.early_audio {
+            return match address {
+                0..=0x7fff => self.roms.0.sound_data[offset],
+                0x8000..=0xbfff => self.roms.0.sound[offset + usize::from(self.bank) * 0x4000],
+                0xd000..=0xd7ff => self.sound_ram[offset - 0xc000],
+                _ => audio.borrow().read(address),
+            };
+        }
         match address {
             0..=0x7fff => self.roms.0.sound_data[offset],
             0x8000..=0xbfff => self
@@ -338,7 +408,28 @@ impl Memory for Bus {
         self.sound_opcode(pc)
     }
 
-    fn write_mem(&mut self, address: u16, value: u8, _: u64) {
+    fn read_mem(&self, address: u16, cycle: u64) -> u8 {
+        if matches!(address, 0xf000..=0xf002) {
+            self.advance_early_audio(cycle);
+        }
+        self.read_debug(address)
+    }
+
+    fn write_mem(&mut self, address: u16, value: u8, cycle: u64) {
+        if let Some(audio) = &mut self.early_audio {
+            match address {
+                0xd000..=0xd7ff => self.sound_ram[usize::from(address - 0xc000)] = value,
+                0xf004 => self.bank = value & 1,
+                0xf000..=0xf002 | 0xf006 => {
+                    let audio = audio.get_mut();
+                    let samples = &self.roms.0.samples;
+                    audio.advance(cycle, samples);
+                    audio.write(address, value, samples);
+                }
+                _ => {}
+            }
+            return;
+        }
         match address {
             0xd000 => self.qsound_data = (self.qsound_data & 0xff) | (u16::from(value) << 8),
             0xd001 => self.qsound_data = (self.qsound_data & 0xff00) | u16::from(value),
